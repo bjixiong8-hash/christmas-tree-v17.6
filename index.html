@@ -2,13 +2,23 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#03040a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon.svg">
 <title>Merry Christmas</title>
 <style>
   *{box-sizing:border-box;}
-  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#03040a;
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#03040a;overscroll-behavior:none;
     font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-tap-highlight-color:transparent;}
-  #c{display:block;width:100vw;height:100vh;touch-action:none;cursor:grab;}
+  html{height:100dvh;}
+  body{height:100dvh;}
+  body::before{content:"";position:fixed;inset:0;background:#03040a;z-index:0;}
+  #c{display:block;width:100%;height:100%;height:100dvh;touch-action:none;cursor:grab;position:relative;z-index:1;}
   #c:active{cursor:grabbing;}
   #vig{position:fixed;inset:0;pointer-events:none;
     background:radial-gradient(circle at 50% 46%,rgba(0,0,0,0) 40%,rgba(0,0,0,.55) 100%);}
@@ -42,6 +52,18 @@
     background:linear-gradient(135deg,#ffe9b0,#ffc24d 62%,#eda63c);
     box-shadow:0 8px 30px rgba(255,180,70,.35);}
   #gestBtn:disabled{opacity:.7;cursor:default;}
+
+  /* 全屏按钮 + 首次提示 */
+  #fsBtn{position:fixed;right:16px;bottom:74px;z-index:6;appearance:none;cursor:pointer;
+    padding:9px 16px;border-radius:999px;font-size:12px;letter-spacing:.06em;
+    color:#ffe0a3;border:1px solid rgba(255,220,150,.35);background:rgba(14,18,28,.62);
+    backdrop-filter:blur(10px);}
+  #fsBtn:hover{background:rgba(255,220,150,.18);}
+  #fsTip{position:fixed;left:50%;bottom:120px;transform:translateX(-50%);z-index:7;
+    padding:9px 16px;border-radius:999px;background:rgba(10,14,24,.82);
+    border:1px solid rgba(255,220,150,.22);color:#ffe6bd;font-size:12px;letter-spacing:.05em;
+    pointer-events:none;transition:opacity .5s;}
+  #fsTip.hide{opacity:0;}
 
   #camBox{position:fixed;right:16px;bottom:16px;width:180px;z-index:6;border-radius:12px;overflow:hidden;
     border:1px solid rgba(255,220,150,.25);background:#000;display:none;
@@ -92,6 +114,8 @@
 </div>
 
 <button id="gestBtn">启 用 手 势</button>
+<button id="fsBtn">全 屏</button>
+<div id="fsTip">点击画面进入全屏 · 按 F 键切换</div>
 <div id="camBox"><video id="video" playsinline muted autoplay></video><canvas id="handCv"></canvas><div id="tag">等待手势…</div></div>
 
 <div id="tips">张手散开 · 握拳合拢<br>捏合抽一张照片 · 手掌左右移旋转</div>
@@ -926,9 +950,53 @@ function loopDetect(){
 
 gestBtn.addEventListener('click', boot);
 
+/* ================= 全屏 ================= */
+const fsBtn = document.getElementById('fsBtn');
+const fsTip = document.getElementById('fsTip');
+function isFull(){
+  return !!(document.fullscreenElement || document.webkitFullscreenElement);
+}
+function enterFull(){
+  try{
+    const d = document.documentElement;
+    if (isFull()) return;
+    const req = d.requestFullscreen || d.webkitRequestFullscreen;
+    if (req){
+      const p = req.call(d, { navigationUI: 'hide' });
+      if (p && p.catch) p.catch(() => {});
+    }
+  }catch(e){}
+}
+function exitFull(){
+  try{
+    const ex = document.exitFullscreen || document.webkitExitFullscreen;
+    if (isFull() && ex) { const p = ex.call(document); if (p && p.catch) p.catch(()=>{}); }
+  }catch(e){}
+}
+function toggleFull(){ isFull() ? exitFull() : enterFull(); }
+let fsAsked = false;
+function autoFull(){
+  if (fsAsked) return false;
+  fsAsked = true;
+  hideTip();
+  if (!isFull()){ enterFull(); return true; }
+  return false;
+}
+function hideTip(){ if (fsTip) fsTip.classList.add('hide'); }
+function syncFullBtn(){
+  if (!fsBtn) return;
+  // iOS Safari 不支持元素全屏，提示用「添加到主屏幕」
+  fsBtn.textContent = isFull() ? '退 出 全 屏' : '全 屏';
+}
+fsBtn && fsBtn.addEventListener('click', e => { e.stopPropagation(); toggleFull(); });
+document.addEventListener('fullscreenchange', syncFullBtn);
+document.addEventListener('webkitfullscreenchange', syncFullBtn);
+setTimeout(hideTip, 6000);
+
 /* ================= 鼠标兜底 ================= */
-let drag = false, lx = 0, ly = 0, moved = 0;
+let drag = false, lx = 0, ly = 0, moved = 0, fsJustEntered = false;
 canvas.addEventListener('pointerdown', e => {
+  fsJustEntered = autoFull();
   canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
   drag = true; lx = e.clientX; ly = e.clientY; moved = 0;
 });
@@ -941,6 +1009,7 @@ canvas.addEventListener('pointermove', e => {
 });
 canvas.addEventListener('pointerup', () => {
   drag = false;
+  if (fsJustEntered){ fsJustEntered = false; return; }
   if (moved < 8){
     if (focusIndex >= 0) focusIndex = -1;
     else explodeTarget = explodeTarget > 0.5 ? 0 : 1;
@@ -952,7 +1021,8 @@ canvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 addEventListener('keydown', e => {
-  if (e.code === 'Space'){ e.preventDefault(); explodeTarget = explodeTarget > 0.5 ? 0 : 1; }
+  if (e.code === 'KeyF'){ e.preventDefault(); if (!fsAsked) autoFull(); else toggleFull(); }
+  if (e.code === 'Space'){ e.preventDefault(); autoFull(); explodeTarget = explodeTarget > 0.5 ? 0 : 1; }
   if (e.code === 'KeyP'){ focusIndex = (focusIndex + 1) % photos.length; }
   if (e.code === 'Escape'){ focusIndex = -1; }
 });
